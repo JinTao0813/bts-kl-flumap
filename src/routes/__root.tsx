@@ -12,7 +12,10 @@ export const Route = createRootRoute({
           'Explore a fictional dataset on an interactive seating diagram of Bukit Jalil. No real reports are collected.',
       },
     ],
-    links: [{ rel: 'stylesheet', href: css }],
+    links: [
+      { rel: 'stylesheet', href: css },
+      { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+    ],
   }),
   component: () => (
     <html lang="en">

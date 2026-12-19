@@ -1,5 +1,11 @@
 # From the demo to a reviewed pilot
 
+## Status on 19 December 2026
+
+The pilot is parked. No real reports were collected for the 12 and 13 December 2026 concerts, and none will be. None of the staging checklist steps below were completed before the reporting windows closed. Only the public simulation Worker is deployed.
+
+To reuse this plan for another event, first replace these inputs: the performance dates, the reporting windows, the verified per-night section layout and the venue. Then start the adviser review in step 4 at least six weeks before the first performance. Work through steps 2 to 7 in order.
+
 ## What the map represents
 
 The [organiser's concert page](https://www.livenation.my/event/bts-world-tour-arirang-in-kuala-lumpur-kuala-lumpur-tickets-edp1675786) and [event guide](https://www.livenation.my/bts2026-kl-eventguide) provide event context. The [fan simulator](https://bts-kl-3d.pages.dev/) was a reference for provisional section names in the planning stage. The app uses original geometry. Positions, section splits, floor layout, closures and capacities still require verification for each performance.
