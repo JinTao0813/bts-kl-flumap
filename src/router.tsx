@@ -1,7 +1,12 @@
+import { getGlobalStartContext } from '@tanstack/react-start'
 import { createRouter } from '@tanstack/react-router'
 import { routeTree } from './routeTree.gen'
 export function getRouter() {
-  return createRouter({ routeTree, scrollRestoration: true })
+  return createRouter({
+    routeTree,
+    scrollRestoration: true,
+    ssr: { nonce: (getGlobalStartContext() as { nonce?: string } | undefined)?.nonce },
+  })
 }
 declare module '@tanstack/react-router' {
   interface Register {

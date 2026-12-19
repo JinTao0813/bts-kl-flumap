@@ -1,3 +1,4 @@
+import { layoutVersion } from '../../shared/policy.ts'
 // Provisional concert layout. Coordinates are diagram units, not metres.
 export type Block = { id: string; path: string; x: number; y: number; size: number; tier: number }
 export const blocks: Block[] = []
@@ -104,4 +105,9 @@ export function normalize(value: string) {
     .toUpperCase()
     .replace(/^(SECTION|SEKSYEN)\s*/, '')
     .replace(/\s/g, '')
+}
+
+// Never reuse a version for changed geometry. The registry is shared with the seeder.
+export const drawings: Record<string, { blocks: Block[]; byId: Map<string, Block> }> = {
+  [layoutVersion]: { blocks, byId },
 }

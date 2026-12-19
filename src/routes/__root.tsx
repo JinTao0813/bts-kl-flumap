@@ -5,11 +5,10 @@ export const Route = createRootRoute({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width,initial-scale=1' },
-      { title: 'BTS KL FluMap | Simulated section reports' },
+      { title: 'FluMap' },
       {
         name: 'description',
-        content:
-          'Explore a fictional dataset on an interactive seating diagram of Bukit Jalil. No real reports are collected.',
+        content: 'Explore section-level reports with FluMap.',
       },
     ],
     links: [

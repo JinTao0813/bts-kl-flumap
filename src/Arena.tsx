@@ -1,15 +1,19 @@
 import { useState, useRef } from 'react'
 import { Minus, Plus, Maximize } from 'lucide-react'
-import { blocks, byId } from './lib/layout'
+import { drawings } from './lib/layout'
 import { fills, bandFor } from './lib/model'
 
 type Props = {
+  layout: string
+  open: Record<string, string>
+  picker?: boolean
   section: string
   values: Record<string, number>
   select: (id: string) => void
   ms: boolean
 }
-export function Arena({ section, values, select, ms }: Props) {
+export function Arena({ section, values, select, ms, layout, open, picker }: Props) {
+  const { blocks, byId } = drawings[layout]
   const [zoom, setZoom] = useState(1)
   const [center, setCenter] = useState([0, 0])
   const [hover, setHover] = useState('')
@@ -20,7 +24,7 @@ export function Arena({ section, values, select, ms }: Props) {
   const cx = clamp(center[0], 479 - halfX),
     cy = clamp(center[1], 324 - halfY)
   function change(z: number) {
-    const item = byId.get(section)!
+    const item = byId.get(section) ?? { x: 0, y: 0 }
     setCenter(z === 1 ? [0, 0] : [item.x, item.y])
     setHover('')
     setZoom(z)
@@ -28,7 +32,19 @@ export function Arena({ section, values, select, ms }: Props) {
   const label = (id: string) =>
     id +
     ' · ' +
-    (values[id] ? values[id] + (ms ? ' laporan' : ' reports') : ms ? 'Dirahsiakan' : 'Withheld')
+    (!open[id]
+      ? ms
+        ? 'Ditutup'
+        : 'Closed'
+      : picker
+        ? ms
+          ? 'Pilih'
+          : 'Select'
+        : values[id]
+          ? values[id] + (ms ? ' laporan' : ' reports')
+          : ms
+            ? 'Dirahsiakan'
+            : 'Withheld')
   return (
     <div className="scene">
       <svg
@@ -36,9 +52,13 @@ export function Arena({ section, values, select, ms }: Props) {
         viewBox={[cx - halfX, cy - halfY, 2 * halfX, 2 * halfY].join(' ')}
         style={{ touchAction: zoom > 1 ? 'none' : 'pan-y' }}
         aria-label={
-          ms
-            ? 'Pelan stadium. Gunakan Senarai untuk navigasi papan kekunci.'
-            : 'Stadium diagram. Use List for keyboard navigation.'
+          picker
+            ? ms
+              ? 'Pelan stadium. Taip kod untuk memilih.'
+              : 'Stadium diagram. Type the code to select.'
+            : ms
+              ? 'Pelan stadium. Gunakan Senarai untuk navigasi papan kekunci.'
+              : 'Stadium diagram. Use List for keyboard navigation.'
         }
         role="group"
         onPointerDown={(e) => {
@@ -59,6 +79,12 @@ export function Arena({ section, values, select, ms }: Props) {
         }}
         onPointerLeave={() => setHover('')}
       >
+        <defs>
+          <pattern id="closed" patternUnits="userSpaceOnUse" width="7" height="7">
+            <rect width="7" height="7" fill="#d4d0de" />
+            <path d="M0 7L7 0" stroke="#a49bb6" strokeWidth="2" />
+          </pattern>
+        </defs>
         <rect
           x="-466"
           y="-316"
@@ -97,19 +123,21 @@ export function Arena({ section, values, select, ms }: Props) {
           return (
             <g
               key={b.id}
-              className="seat"
+              className={open[b.id] ? 'seat' : 'closedSeat'}
               onPointerEnter={(e) => {
                 if (e.pointerType === 'mouse') setHover(b.id)
               }}
               onPointerLeave={() => setHover('')}
               onClick={() => {
-                if (!drag.current?.moved) select(b.id)
+                if (open[b.id] && !drag.current?.moved) select(b.id)
               }}
             >
               <title>{label(b.id)}</title>
               <path
                 d={b.path}
-                fill={active ? '#ffad80' : fills[i]}
+                fill={
+                  !open[b.id] ? 'url(#closed)' : active ? '#ffad80' : picker ? '#e4dafa' : fills[i]
+                }
                 stroke="white"
                 strokeWidth="3"
                 strokeLinejoin="round"

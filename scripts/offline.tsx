@@ -3,5 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { Explorer } from '../src/Explorer'
 import { demo, type Snapshot } from '../src/lib/model'
 import '../src/style.css'
-declare const __REHEARSAL__: Snapshot | null
-createRoot(document.getElementById('root')!).render(<Explorer data={__REHEARSAL__ ?? demo()} />)
+declare const __REHEARSAL__: {
+  counts: Snapshot
+  event: import('../shared/contracts').EventFile
+} | null
+createRoot(document.getElementById('root')!).render(
+  <Explorer event={__REHEARSAL__?.event} data={__REHEARSAL__?.counts ?? demo()} />,
+)

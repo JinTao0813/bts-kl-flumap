@@ -18,31 +18,44 @@ import {
   ArrowUpDown,
 } from 'lucide-react'
 import { Arena } from './Arena'
-import { blocks, byId, normalize } from './lib/layout'
-import { days, paired, fills, type Snapshot, type Night, type Test } from './lib/model'
+import type { EventFile } from '../shared/contracts'
+import { drawings, normalize } from './lib/layout'
+import { demoEvent, paired, fills, type Snapshot, type Night, type Test } from './lib/model'
 
-const ids = blocks.map((b) => b.id).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
 export function Explorer({
   data,
+  event = demoEvent,
+  live = false,
+  manage = false,
+  staging = false,
   activeNight,
   onNight,
 }: {
+  event?: EventFile
+  live?: boolean
+  manage?: boolean
+  staging?: boolean
   data: Snapshot
   activeNight?: Night
   onNight?: (day: Night) => void
 }) {
-  const [offlineNight, setOfflineNight] = useState<Night>(12),
+  const { blocks, byId } = drawings[event.layout]
+  const days = event.nights.map((n) => n.date)
+  const ids = blocks.map((b) => b.id).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+  const [offlineNight, setOfflineNight] = useState<Night>(days[0]),
     night = activeNight ?? offlineNight,
     setNight = onNight ?? setOfflineNight,
     [test, setTest] = useState<Test>('flu')
-  const [section, setSection] = useState('115'),
+  const [section, setSection] = useState(
+      event.nights[0].sections['115'] ? '115' : Object.keys(event.nights[0].sections)[0],
+    ),
     [query, setQuery] = useState('')
   const [ms, setMs] = useState(false),
     [list, setList] = useState(false),
     [sort, setSort] = useState(false)
   const [error, setError] = useState(false)
   const comparison = useRef<HTMLDialogElement>(null)
-  const matchesByNight = paired(data, test)
+  const matchesByNight = paired(data, test, event)
   const maxCount = Math.max(1, ...matchesByNight.flatMap(({ first, second }) => [first, second]))
   const dialog = useRef<HTMLDialogElement>(null)
   const t = (en: string, my: string) => (ms ? my : en)
@@ -51,7 +64,10 @@ export function Explorer({
   }, [ms])
   const values = data[`${night}${test}`],
     selected = byId.get(section)!
-  const other = night === 12 ? 13 : 12
+  const label = (d: string) => event.nights.find((n) => n.date === d)?.label[ms ? 'ms' : 'en']
+  const open = event.nights.find((n) => n.date === night)!.sections
+  const closed = t('Closed', 'Ditutup')
+  const other = days.find((d) => d !== night) ?? night
   const count = values[section],
     alt = data[`${other}${test}`][section]
   const withheld = t('Withheld', 'Dirahsiakan')
@@ -73,7 +89,7 @@ export function Explorer({
       'dataset,night,test,section,simulated_reports',
       ...ids
         .filter((id) => values[id])
-        .map((id) => ['SIMULATED', '2026-12-' + night, category, id, values[id]].join(',')),
+        .map((id) => ['SIMULATED', night, category, id, values[id]].join(',')),
     ].join('\n')
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([body], { type: 'text/csv' }))
@@ -115,15 +131,15 @@ export function Explorer({
       <main>
         <div className="hero">
           <div>
-            <h1>{t('BTS in Kuala Lumpur', 'BTS di Kuala Lumpur')}</h1>
+            <h1>{event.name[ms ? 'ms' : 'en']}</h1>
             <div className="meta">
               <span>
                 <MapPin />
-                TM Stadium Nasional, Bukit Jalil
+                {event.venue}
               </span>
               <span>
                 <CalendarDays />
-                12–13 {t('Dec', 'Dis')} 2026
+                {days.join(' · ')}
               </span>
             </div>
           </div>
@@ -131,23 +147,40 @@ export function Explorer({
             {days.map((d, i) => (
               <button key={d} aria-pressed={night === d} onClick={() => setNight(d)}>
                 {t('Night', 'Malam')} {i + 1}
-                <small>
-                  {d} {t('Dec', 'Dis')}
-                </small>
+                <small>{label(d)}</small>
               </button>
             ))}
           </div>
         </div>
-        <div className="notice">
-          <FlaskConical />
-          <span>
-            <b>{t('Simulated data.', 'Data simulasi.')}</b>{' '}
-            {t(
-              'All counts are fictional. The map cannot estimate your exposure risk.',
-              'Semua angka rekaan. Peta ini tidak dapat menganggarkan risiko pendedahan anda.',
-            )}
-          </span>
-        </div>
+        {live ? (
+          <div className="notice">
+            <ShieldCheck />
+            <span>
+              <b>
+                {staging
+                  ? t('Staging · Fictional data only.', 'Ujian · Data rekaan sahaja.')
+                  : t('Live map.', 'Peta langsung.')}
+              </b>{' '}
+              {t(
+                'Self-reported counts below five are hidden. Reports cannot show where infection occurred or your personal risk.',
+                'Bilangan laporan kendiri di bawah lima dirahsiakan. Laporan tidak menunjukkan lokasi jangkitan atau risiko anda.',
+              )}{' '}
+              <a href="/simulation">{t('Simulation', 'Simulasi')}</a>{' '}
+              {manage && <a href="/receipt">{t('Manage receipt', 'Urus resit')}</a>}
+            </span>
+          </div>
+        ) : (
+          <div className="notice">
+            <FlaskConical />
+            <span>
+              <b>{t('Simulated data.', 'Data simulasi.')}</b>{' '}
+              {t(
+                'All counts are fictional. The map cannot estimate your exposure risk.',
+                'Semua angka rekaan. Peta ini tidak dapat menganggarkan risiko pendedahan anda.',
+              )}
+            </span>
+          </div>
+        )}
         <div className="workspace">
           <section className="panel">
             <div className="toolbar">
@@ -195,17 +228,31 @@ export function Explorer({
                           </button>
                         </td>
                         <td>{tier(byId.get(id)!.tier)}</td>
-                        <td>{values[id] ?? withheld}</td>
+                        <td>{open[id] ? (values[id] ?? withheld) : closed}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             ) : (
-              <Arena key={section} section={section} select={pick} values={values} ms={ms} />
+              <Arena
+                layout={event.layout}
+                open={open}
+                key={section}
+                section={section}
+                select={pick}
+                values={values}
+                ms={ms}
+              />
             )}
             <div className="legend">
               <strong>{t('Reports', 'Laporan')}</strong>
+              {Object.keys(open).length < ids.length && (
+                <span>
+                  <i className="closedKey" />
+                  {closed}
+                </span>
+              )}
               {[withheld, '5–9', '10–14', '15–19', '20+'].map((l, i) => (
                 <span key={i}>
                   <i style={{ background: fills[i] }} />
@@ -317,26 +364,30 @@ export function Explorer({
                 </svg>
               </div>
               <div className="stubBody">
-                <div className="count">{count ?? withheld}</div>
+                <div className="count">{open[section] ? (count ?? withheld) : closed}</div>
                 <p>
-                  {ms ? 'Laporan ' + category : category + ' reports'} · {night} {t('Dec', 'Dis')}
+                  {ms ? 'Laporan ' + category : category + ' reports'} · {label(night)}
                 </p>
-                <div className="compare">
-                  {days.map((d) => {
-                    const n = d === night ? count : alt
-                    return (
-                      <div key={d} className={night === d ? 'current' : ''}>
-                        <span>
-                          {d} {t('Dec', 'Dis')}
-                        </span>
-                        <div className="track">
-                          <i style={{ width: Math.min(100, (n ?? 0) * 4) + '%' }} />
+                {days.length === 2 && (
+                  <div className="compare">
+                    {days.map((d) => {
+                      const n = d === night ? count : alt
+                      return (
+                        <div key={d} className={night === d ? 'current' : ''}>
+                          <span>{label(d)}</span>
+                          <div className="track">
+                            <i style={{ width: Math.min(100, (n ?? 0) * 4) + '%' }} />
+                          </div>
+                          <b>
+                            {event.nights.find((x) => x.date === d)!.sections[section]
+                              ? (n ?? '—')
+                              : closed}
+                          </b>
                         </div>
-                        <b>{n ?? '—'}</b>
-                      </div>
-                    )
-                  })}
-                </div>
+                      )
+                    })}
+                  </div>
+                )}
                 <p className="privacy">
                   <ShieldCheck />
                   {t(
@@ -350,98 +401,112 @@ export function Explorer({
               <h3>{t('Section coverage', 'Liputan seksyen')}</h3>
               <p>
                 <b>
-                  {Object.keys(values).length} {t('of', 'daripada')} {blocks.length}
+                  {Object.keys(values).length} {t('of', 'daripada')} {Object.keys(open).length}
                 </b>{' '}
                 {t('sections have a visible count.', 'seksyen memaparkan bilangan laporan.')}
               </p>
-              <button onClick={() => comparison.current?.showModal()}>
-                <ChartNoAxesColumn />
-                {t('Compare both nights', 'Bandingkan kedua-dua malam')}
-              </button>
-              <button onClick={exportCsv}>
-                <Download />
-                {t('Download demo CSV', 'Muat turun CSV demo')}
-              </button>
+              {days.length === 2 && (
+                <button onClick={() => comparison.current?.showModal()}>
+                  <ChartNoAxesColumn />
+                  {t('Compare both nights', 'Bandingkan kedua-dua malam')}
+                </button>
+              )}
+              {!live && (
+                <button onClick={exportCsv}>
+                  <Download />
+                  {t('Download demo CSV', 'Muat turun CSV demo')}
+                </button>
+              )}
             </section>
           </aside>
         </div>
         <footer>
-          {t(
-            'Unofficial seating diagram. Section positions are approximate.',
-            'Pelan tempat duduk tidak rasmi. Kedudukan seksyen ialah anggaran.',
-          )}
+          {live
+            ? t(
+                'Unofficial project. No medical advice.',
+                'Projek tidak rasmi. Tiada nasihat perubatan.',
+              )
+            : t(
+                'Unofficial seating diagram. Section positions are approximate.',
+                'Pelan tempat duduk tidak rasmi. Kedudukan seksyen ialah anggaran.',
+              )}
         </footer>
       </main>
-      <dialog className="paired" ref={comparison} aria-labelledby="compare-title">
-        <button
-          className="close"
-          aria-label={t('Close', 'Tutup')}
-          onClick={() => comparison.current?.close()}
-        >
-          <X />
-        </button>
-        <h2 id="compare-title">{t('Both nights', 'Kedua-dua malam')}</h2>
-        <p>
-          <strong>
-            {category} · {t('Simulated data', 'Data simulasi')}
-          </strong>
-          <br />
-          {matchesByNight.length} {t('of', 'daripada')} {blocks.length}{' '}
-          {t(
-            'sections have visible counts on both nights. Select one to find it on the map.',
-            'seksyen memaparkan bilangan laporan untuk kedua-dua malam. Pilih seksyen untuk melihatnya pada peta.',
-          )}
-        </p>
-        {matchesByNight.length > 0 && (
-          <div className="pairs">
-            <div className="pair labels">
-              <span>12 {t('Dec', 'Dis')}</span>
-              <span>{t('Section', 'Seksyen')}</span>
-              <span>13 {t('Dec', 'Dis')}</span>
+      {days.length === 2 && (
+        <dialog className="paired" ref={comparison} aria-labelledby="compare-title">
+          <button
+            className="close"
+            aria-label={t('Close', 'Tutup')}
+            onClick={() => comparison.current?.close()}
+          >
+            <X />
+          </button>
+          <h2 id="compare-title">{t('Both nights', 'Kedua-dua malam')}</h2>
+          <p>
+            <strong>
+              {category} ·{' '}
+              {live && !staging
+                ? t('Self-reports', 'Laporan kendiri')
+                : t('Simulated data', 'Data simulasi')}
+            </strong>
+            <br />
+            {matchesByNight.length} {t('of', 'daripada')} {blocks.length}{' '}
+            {t(
+              'sections have visible counts on both nights. Select one to find it on the map.',
+              'seksyen memaparkan bilangan laporan untuk kedua-dua malam. Pilih seksyen untuk melihatnya pada peta.',
+            )}
+          </p>
+          {matchesByNight.length > 0 && (
+            <div className="pairs">
+              <div className="pair labels">
+                <span>{label(days[0])}</span>
+                <span>{t('Section', 'Seksyen')}</span>
+                <span>{label(days[1])}</span>
+              </div>
+              {matchesByNight.map(({ id, first, second }) => (
+                <button
+                  key={id}
+                  className="pair"
+                  onClick={() => {
+                    pick(id)
+                    comparison.current?.close()
+                    document.querySelector('.panel')?.scrollIntoView({ block: 'nearest' })
+                  }}
+                  aria-label={
+                    t('Section', 'Seksyen') +
+                    ' ' +
+                    id +
+                    ', ' +
+                    label(days[0]) +
+                    ' ' +
+                    first +
+                    ', ' +
+                    label(days[1]) +
+                    ' ' +
+                    second
+                  }
+                >
+                  <span>
+                    {first}
+                    <i style={{ width: 'calc((100% - 28px) * ' + first / maxCount + ')' }} />
+                  </span>
+                  <b>{id}</b>
+                  <span>
+                    <i style={{ width: 'calc((100% - 28px) * ' + second / maxCount + ')' }} />
+                    {second}
+                  </span>
+                </button>
+              ))}
             </div>
-            {matchesByNight.map(({ id, first, second }) => (
-              <button
-                key={id}
-                className="pair"
-                onClick={() => {
-                  pick(id)
-                  comparison.current?.close()
-                  document.querySelector('.panel')?.scrollIntoView({ block: 'nearest' })
-                }}
-                aria-label={
-                  t('Section', 'Seksyen') +
-                  ' ' +
-                  id +
-                  ', 12 ' +
-                  t('Dec', 'Dis') +
-                  ' ' +
-                  first +
-                  ', 13 ' +
-                  t('Dec', 'Dis') +
-                  ' ' +
-                  second
-                }
-              >
-                <span>
-                  {first}
-                  <i style={{ width: 'calc((100% - 28px) * ' + first / maxCount + ')' }} />
-                </span>
-                <b>{id}</b>
-                <span>
-                  <i style={{ width: 'calc((100% - 28px) * ' + second / maxCount + ')' }} />
-                  {second}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-        <p>
-          {t(
-            'Counts reflect participation and testing. The same person may appear on both nights.',
-            'Bilangan laporan bergantung pada penyertaan dan ujian. Orang yang sama mungkin dikira pada kedua-dua malam.',
           )}
-        </p>
-      </dialog>
+          <p>
+            {t(
+              'Counts reflect participation and testing. The same person may appear on both nights.',
+              'Bilangan laporan bergantung pada penyertaan dan ujian. Orang yang sama mungkin dikira pada kedua-dua malam.',
+            )}
+          </p>
+        </dialog>
+      )}
       <dialog ref={dialog} aria-labelledby="help-title">
         <button
           className="close"
@@ -457,22 +522,37 @@ export function Explorer({
             'Pilih malam konsert dan jenis ujian. Pilih blok atau masukkan kod seksyen untuk membandingkan kedua-dua malam. Zum masuk dan seret peta.',
           )}
         </p>
-        <h3>{t('What the colours mean', 'Maksud warna')}</h3>
-        <p>
-          {t(
-            'Purple shows simulated report counts. Orange marks your selection. Grey includes zero to four reports. A grey block says nothing about safety.',
-            'Ungu menunjukkan bilangan laporan simulasi. Jingga menandakan pilihan anda. Kelabu merangkumi sifar hingga empat laporan dan tidak menandakan keselamatan.',
-          )}
-        </p>
-        <p>
-          {t(
-            'Someone who attended both nights could appear twice. Counts cannot tell us where anyone caught an infection. This demo accepts no health information and uses no social media posts.',
-            'Seseorang yang hadir dua malam boleh dikira dua kali. Bilangan laporan tidak menunjukkan tempat jangkitan. Demo ini tidak mengumpul maklumat kesihatan atau hantaran media sosial.',
-          )}
-        </p>
-        <a href="https://www.livenation.my/bts2026-kl-eventguide" target="_blank" rel="noreferrer">
-          {t('Official event guide', 'Panduan acara rasmi')}
-        </a>
+        {live ? (
+          <p>
+            {t(
+              'Purple shows self-reports. Orange marks the selected block. Stripes indicate a closure. Grey includes withheld counts and does not mean a section was safe.',
+              'Ungu menunjukkan laporan kendiri. Jingga menandakan pilihan anda. Jalur menunjukkan seksyen ditutup. Kelabu termasuk bilangan dirahsiakan dan tidak bermakna selamat.',
+            )}
+          </p>
+        ) : (
+          <>
+            <h3>{t('What the colours mean', 'Maksud warna')}</h3>
+            <p>
+              {t(
+                'Purple shows simulated report counts. Orange marks your selection. Grey includes zero to four reports. A grey block says nothing about safety.',
+                'Ungu menunjukkan bilangan laporan simulasi. Jingga menandakan pilihan anda. Kelabu merangkumi sifar hingga empat laporan dan tidak menandakan keselamatan.',
+              )}
+            </p>
+            <p>
+              {t(
+                'Someone who attended both nights could appear twice. Counts cannot tell us where anyone caught an infection. This demo accepts no health information and uses no social media posts.',
+                'Seseorang yang hadir dua malam boleh dikira dua kali. Bilangan laporan tidak menunjukkan tempat jangkitan. Demo ini tidak mengumpul maklumat kesihatan atau hantaran media sosial.',
+              )}
+            </p>
+            <a
+              href="https://www.livenation.my/bts2026-kl-eventguide"
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t('Official event guide', 'Panduan acara rasmi')}
+            </a>
+          </>
+        )}
       </dialog>
     </>
   )

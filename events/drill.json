@@ -1,0 +1,41 @@
+{
+  "slug": "fictional-drill",
+  "name": {
+    "en": "Fictional rehearsal",
+    "ms": "Latihan rekaan"
+  },
+  "venue": "TM Stadium Nasional, Bukit Jalil",
+  "layout": "bj-schematic-v1",
+  "source": "Provisional drawing for simulation only. No organiser verification.",
+  "verifiedOn": null,
+  "closesAt": "2099-12-21T00:00:00+08:00",
+  "purgeAt": "2100-01-21T03:00:00+08:00",
+  "nights": [
+    {
+      "date": "2099-12-12",
+      "start": "2099-12-13",
+      "end": "2099-12-19",
+      "label": {
+        "en": "12 Dec",
+        "ms": "12 Dis"
+      },
+      "sections": {
+        "115": "L1",
+        "201A": "L2"
+      }
+    },
+    {
+      "date": "2099-12-13",
+      "start": "2099-12-14",
+      "end": "2099-12-20",
+      "label": {
+        "en": "13 Dec",
+        "ms": "13 Dis"
+      },
+      "sections": {
+        "B7": "floor",
+        "201B": "L2"
+      }
+    }
+  ]
+}
