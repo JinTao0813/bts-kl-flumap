@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.output/
+.cloudflare/
+.wrangler/
+.tanstack/
+.dev.vars*
+.env*
+coverage/
+*.log
+*.sqlite*
+.DS_Store
+*.pem
+*.key
+*.bundle
