@@ -1,41 +1,24 @@
 import { minimum as threshold } from '../../shared/policy.ts'
-import { z } from 'zod'
+import {
+  cells,
+  receipt,
+  report,
+  PilotError,
+  result,
+  type Release,
+  type Report,
+} from '../../shared/contracts.ts'
+import { eventInfo } from './event.ts'
 import { drizzle } from 'drizzle-orm/d1'
 import { sql } from 'drizzle-orm'
-import { releaseSQL } from './query.ts'
 
-// These are narrow pilot inputs. A transport must verify Turnstile before calling.
-// Unknown fields (including rows, seats and names) fail before any write.
-const visit = z.strictObject({
-  night: z.enum(['2026-12-12', '2026-12-13']),
-  section: z.string().regex(/^(?:[123]\d\d[AB]?|[ABCD]\d{1,2})$/),
-  positiveInWindow: z
-    .array(z.enum(['influenza_a', 'covid_19']))
-    .min(1)
-    .max(2)
-    .refine((a) => new Set(a).size === a.length),
-})
-export const report = z.strictObject({
-  expectedVersion: z.number().int().nonnegative(),
-  consentVersion: z.literal('pilot-v1'),
-  consent: z.literal(true),
-  adult: z.literal(true),
-  selfReport: z.literal(true),
-  visits: z
-    .array(visit)
-    .min(1)
-    .max(2)
-    .refine((a) => new Set(a.map((v) => v.night)).size === a.length),
-})
-export const slug = 'bts-kl-2026'
-export { threshold }
 const now = () => Math.floor(Date.now() / 1000)
 async function digest(raw: string) {
   const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw)))
   return Array.from(bytes, (x) => x.toString(16).padStart(2, '0')).join('')
 }
-export async function receiptId(token: string) {
-  if (!/^[a-f0-9]{64}$/.test(token)) throw Error('Invalid receipt')
+export async function receiptId(slug: string, token: string) {
+  if (!receipt.safeParse(token).success) throw new PilotError('invalid_input')
   return digest(slug + '|' + token)
 }
 export function createReceipt() {
@@ -43,11 +26,10 @@ export function createReceipt() {
     x.toString(16).padStart(2, '0'),
   ).join('')
 }
-export type Cell = { night: string; section: string; test: string; report_count: number }
 
 // The first guarded statement and its dependent writes execute as one batch.
 // A concurrent change fails the CHECK and rolls back every statement.
-async function guarded(
+export async function guarded(
   db: D1Database,
   condition: string,
   args: (string | number)[],
@@ -64,9 +46,11 @@ async function guarded(
     db.prepare('DELETE FROM guards WHERE id=?').bind(id),
   ])
 }
-export async function replace(db: D1Database, token: string, input: unknown) {
-  const body = report.parse(input)
-  const hash = await receiptId(token)
+export async function replace(db: D1Database, slug: string, token: string, input: unknown) {
+  const parsed = report.safeParse(input)
+  if (!parsed.success) throw new PilotError('invalid_input')
+  const body = parsed.data
+  const hash = await receiptId(slug, token)
   const visits = body.visits.sort((a, b) => a.night.localeCompare(b.night))
   for (const item of visits) item.positiveInWindow.sort()
   const fingerprint = await digest(hash + JSON.stringify(visits))
@@ -76,7 +60,29 @@ export async function replace(db: D1Database, token: string, input: unknown) {
       .prepare('SELECT version,content_hash FROM responses WHERE event=? AND receipt_hash=?')
       .bind(slug, hash)
       .first<{ version: number; content_hash: string }>()
-  const current = await readCurrent()
+  async function check() {
+    const row = await db
+      .prepare(
+        `SELECT state='open' AND closes_at>unixepoch() AS active,
+    EXISTS(SELECT 1 FROM retired_receipts WHERE event=? AND receipt_hash=?) AS retired FROM events WHERE slug=?`,
+      )
+      .bind(slug, hash, slug)
+      .first()
+    if (!row?.active) throw new PilotError('closed')
+    if (row.retired) throw new PilotError('retired_receipt')
+    const current = await readCurrent()
+    if (
+      (current?.version ?? 0) !== expected &&
+      !(current?.version === expected + 1 && current.content_hash === fingerprint)
+    )
+      throw new PilotError('stale_version')
+    return current
+  }
+  const current = await check()
+  const info = await eventInfo(db, slug)
+  for (const v of visits)
+    if (!info.nights.find((n) => n.date === v.night)?.sections[v.section])
+      throw new PilotError('unknown_section')
   if (current?.version === expected + 1 && current.content_hash === fingerprint)
     return current.version
   const stamp = now()
@@ -110,21 +116,21 @@ export async function replace(db: D1Database, token: string, input: unknown) {
     )
   } catch (err) {
     // A second identical request may have committed during our read.
-    const latest = await readCurrent()
+    const latest = await check()
     if (latest?.version === expected + 1 && latest.content_hash === fingerprint)
       return latest.version
     throw err
   }
   return expected + 1
 }
-export async function withdraw(db: D1Database, token: string) {
-  const hash = await receiptId(token)
+export async function withdraw(db: D1Database, slug: string, token: string) {
+  const hash = await receiptId(slug, token)
   // No change to published state if the token is invalid or previously removed.
   await db.batch([
     db
       .prepare(
         `UPDATE events SET revision=revision+1,state=CASE WHEN state='published' THEN 'retracted' ELSE state END
- WHERE slug=? AND EXISTS(SELECT 1 FROM responses WHERE event=? AND receipt_hash=?)`,
+ WHERE slug=? AND purge_at>unixepoch() AND EXISTS(SELECT 1 FROM responses WHERE event=? AND receipt_hash=?)`,
       )
       .bind(slug, slug, hash),
     db
@@ -142,70 +148,86 @@ export async function withdraw(db: D1Database, token: string) {
     db.prepare('DELETE FROM responses WHERE event=? AND receipt_hash=?').bind(slug, hash),
   ])
 }
-export async function freeze(db: D1Database) {
-  const r = await db
-    .prepare("UPDATE events SET state='frozen', revision=revision+1 WHERE slug=? AND state='open'")
-    .bind(slug)
-    .run()
-  if (!r.meta.changes) throw Error('Intake is not open')
+export async function read(db: D1Database, slug: string, token: string) {
+  const hash = await receiptId(slug, token)
+  const { results } = await db
+    .prepare(
+      `SELECT r.version,v.night,v.section,t.test FROM responses r
+ JOIN visits v USING(event,receipt_hash) JOIN results t USING(event,receipt_hash,night)
+ JOIN events e ON e.slug=r.event WHERE r.event=? AND r.receipt_hash=? AND e.purge_at>unixepoch()
+ ORDER BY v.night,t.test`,
+    )
+    .bind(slug, hash)
+    .all<{ version: number; night: string; section: string; test: 'influenza_a' | 'covid_19' }>()
+  if (!results.length) return null
+  const visits: Report['visits'] = []
+  for (const r of results) {
+    let v = visits.find((x) => x.night === r.night)
+    if (!v) {
+      v = { night: r.night, section: r.section, inWindow: true, positiveInWindow: [] }
+      visits.push(v)
+    }
+    v.positiveInWindow.push(r.test)
+  }
+  return { version: results[0].version, visits }
 }
-export async function preview(db: D1Database) {
-  const [events, rows] = await db.batch<{ revision: number; layout_version: string } | Cell>([
-    db
-      .prepare(
-        "SELECT revision,layout_version FROM events WHERE slug=? AND state='frozen' AND purge_at>unixepoch()",
-      )
-      .bind(slug),
-    db.prepare(releaseSQL).bind(slug, threshold),
-  ])
-  const e = events.results[0]
-  if (!e || !('revision' in e)) throw Error('No frozen event')
+// The only externally reachable creation path mints its secret inside the core.
+export function intake(db: D1Database) {
   return {
-    revision: e.revision,
-    layout: e.layout_version,
-    cells: rows.results.filter((r): r is Cell => 'report_count' in r),
+    submit: (slug: string, body: Report) =>
+      result(async () => {
+        if (body?.expectedVersion !== 0) throw new PilotError('invalid_input')
+        const receipt = createReceipt()
+        return { receipt, version: await replace(db, slug, receipt, body) }
+      }),
+    read: (slug: string, token: string) => result(() => read(db, slug, token)),
+    replace: (slug: string, token: string, body: Report) =>
+      result(async () => {
+        if (!body?.expectedVersion) throw new PilotError('invalid_input')
+        return { version: await replace(db, slug, token, body) }
+      }),
+    withdraw: (slug: string, token: string) =>
+      result(async () => {
+        await withdraw(db, slug, token)
+        return true
+      }),
   }
 }
-// Operator-only helper. Recompute the payload so a caller cannot inject counts.
-export async function publish(db: D1Database, revision: number) {
-  const p = await preview(db)
-  if (!p.cells.length || p.revision !== revision) throw Error('Empty or stale release')
-  await guarded(
-    db,
-    `EXISTS(SELECT 1 FROM events WHERE slug=? AND state='frozen' AND revision=? AND purge_at>unixepoch())`,
-    [slug, revision],
-    [
-      db
-        .prepare('INSERT INTO releases VALUES(?,?,?,?,?)')
-        .bind(slug, revision, p.layout, now(), JSON.stringify(p.cells)),
-      db.prepare("UPDATE events SET state='published' WHERE slug=?").bind(slug),
-    ],
-  )
+export async function readPublished(db: D1Database, slug: string): Promise<Release> {
+  const event = await eventInfo(db, slug)
+  // One state/payload read prevents a withdrawal racing a separate release read.
+  const row = await drizzle(db).get<{
+    state: string
+    active: number
+    expired: number
+    payload: string
+    layout_version: string
+  }>(sql`
+ SELECT e.state,e.closes_at>unixepoch() active,e.purge_at<=unixepoch() expired,r.payload,r.layout_version
+ FROM events e LEFT JOIN releases r ON r.event=e.slug AND e.revision=r.revision AND r.layout_version=e.layout_version
+ WHERE e.slug=${slug}`)
+  if (!row) throw new PilotError('unavailable')
+  if (row.expired || row.state === 'archived') return { state: 'expired', open: false, event }
+  if (row.state === 'retracted') return { state: 'retracted', open: false, event }
+  if (row.state !== 'published')
+    return { state: 'collecting', open: row.state === 'open' && !!row.active, event }
+  if (!row.payload || row.layout_version !== event.layout) throw new PilotError('unavailable')
+  return {
+    state: 'published',
+    open: false,
+    event,
+    layout: row.layout_version,
+    cells: cells.min(1).parse(JSON.parse(row.payload)),
+  }
 }
-export async function readPublished(db: D1Database) {
-  const row = await drizzle(db).get<{ payload: string; layout_version: string }>(sql`
- SELECT r.payload,r.layout_version FROM releases r JOIN events e ON r.event=e.slug
- WHERE e.slug=${slug} AND e.state='published' AND e.revision=r.revision
- AND e.layout_version=r.layout_version AND e.purge_at>unixepoch()`)
-  if (!row) return null
-  // Reject malformed stored releases instead of leaking extra fields over RPC.
-  const cells = z
-    .array(
-      z.strictObject({
-        night: visit.shape.night,
-        section: visit.shape.section,
-        test: z.enum(['influenza_a', 'covid_19']),
-        report_count: z.number().int().min(threshold),
-      }),
-    )
-    .parse(JSON.parse(row.payload))
-  return { layout: row.layout_version, cells }
-}
-export async function purge(db: D1Database) {
+async function sweep(db: D1Database) {
   const expired = 'SELECT slug FROM events WHERE purge_at<=unixepoch()'
   await db.batch([
     db.prepare(
       "DELETE FROM retired_receipts WHERE event IN (SELECT slug FROM events WHERE closes_at<=unixepoch() OR state!='open')",
+    ),
+    ...['audit', 'holds'].map((table) =>
+      db.prepare('DELETE FROM ' + table + ' WHERE event IN (' + expired + ')'),
     ),
     db.prepare('DELETE FROM releases WHERE event IN (' + expired + ')'),
     db.prepare(
@@ -222,4 +244,26 @@ export async function purge(db: D1Database) {
     if (!(await remove.run()).meta.changes) return
   }
   throw Error('Retention sweep exceeded batch budget')
+}
+
+export async function purge(db: D1Database) {
+  const status = (outcome: string) =>
+    db.prepare('INSERT OR REPLACE INTO sweep VALUES(1,unixepoch(),?)').bind(outcome).run()
+  try {
+    await sweep(db)
+    await status('ok')
+  } catch {
+    await status('failed')
+    throw Error('Retention sweep failed')
+  }
+}
+
+// The staging drill runs the same job as the daily trigger, including failure reporting.
+export async function scheduledPurge(db: D1Database) {
+  try {
+    await purge(db)
+  } catch {
+    console.error('Retention sweep failed')
+    throw Error('Retention sweep failed')
+  }
 }

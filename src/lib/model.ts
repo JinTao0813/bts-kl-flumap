@@ -1,71 +1,70 @@
-import { minimum, layoutVersion } from '../../shared/policy.ts'
-export { minimum }
-import { blocks, byId } from './layout.ts'
-
-export type Night = 12 | 13
+import { minimum } from '../../shared/policy.ts'
+import type { EventFile, Release } from '../../shared/contracts.ts'
+import fixture from '../../events/demo.json' with { type: 'json' }
+import { drawings } from './layout.ts'
+export const demoEvent = fixture as EventFile
+export type Night = string
 export type Test = 'flu' | 'covid'
-export type View = { night: Night; test: Test; section: string }
-export type Snapshot = Record<`${Night}${Test}`, Record<string, number>>
-
+export type Snapshot = Record<string, Record<string, number>>
 export const fills = ['#e8e8f0', '#ded3ff', '#b09af8', '#815bd8', '#4f289f']
 export function bandFor(n?: number) {
   return n && n >= minimum ? Math.min(4, Math.floor(n / minimum)) : 0
 }
-export const days = [12, 13] as const
-
-// Deterministic synthetic inputs keep SSR, the interactive view and the offline copy identical.
+export function nightFor(event: EventFile, query: unknown) {
+  // Old demo links used the day of month. Only match that shorthand if unambiguous.
+  const matches = event.nights.filter(
+    (n) => n.date === query || String(Number(n.date.slice(-2))) === String(query),
+  )
+  return (matches.length === 1 ? matches[0] : event.nights[0]).date
+}
+function empty(e: EventFile): Snapshot {
+  return Object.fromEntries(e.nights.flatMap((n) => ['flu', 'covid'].map((t) => [n.date + t, {}])))
+}
 export function demo(): Snapshot {
-  const out = empty()
-  for (const d of days)
-    for (const k of ['flu', 'covid'] as const) {
-      let seed = d * 103 + (k === 'flu' ? 251 : 888)
-      for (const block of blocks) {
+  const out = empty(demoEvent)
+  for (const n of demoEvent.nights)
+    for (const k of ['flu', 'covid']) {
+      let seed = Number(n.date.slice(-2)) * 103 + (k === 'flu' ? 251 : 888)
+      for (const b of drawings[demoEvent.layout].blocks) {
         seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
-        const n = Math.floor(
+        const amount = Math.floor(
           (k === 'flu' ? 25 : 22) * Math.pow(seed / 4294967296, k === 'flu' ? 2.4 : 4),
         )
-        if (n >= minimum) out[`${d}${k}`][block.id] = n
+        if (amount >= minimum && n.sections[b.id]) out[n.date + k][b.id] = amount
       }
     }
-  out['12flu']['115'] = 16
-  out['13flu']['115'] = 9
+  demoEvent.nights.forEach((n, i) => (out[n.date + 'flu']['115'] = i ? 9 : 16))
   return out
 }
-
-function empty(): Snapshot {
-  return { '12flu': {}, '13flu': {}, '12covid': {}, '13covid': {} }
-}
-
-// Adapter from the private reader's approved cells to the same shape as demo().
-// No release (including a retraction) is distinct from a slice with no visible cells.
-export function fromRelease(
-  release: {
-    layout: string
-    cells: { night: string; section: string; test: string; report_count: number }[]
-  } | null,
-): Snapshot | null {
-  if (!release) return null
-  if (release.layout !== layoutVersion) throw Error('Incompatible seating diagram')
-  const out = empty()
-  for (const cell of release.cells) {
-    const day = days.find((d) => cell.night === '2026-12-' + d)
-    const category = cell.test === 'influenza_a' ? 'flu' : cell.test === 'covid_19' ? 'covid' : null
-    const n = cell.report_count
-    if (!day || !category || !byId.has(cell.section) || !Number.isSafeInteger(n) || n < minimum) {
-      throw Error('Invalid release cell')
-    }
-    const slice = out[`${day}${category}`]
-    if (Object.hasOwn(slice, cell.section)) throw Error('Duplicate release cell')
-    slice[cell.section] = n
+export function fromRelease(r: Release | null): Snapshot | null {
+  if (!r || r.state !== 'published') return null
+  const e = r.event
+  if (!drawings[e.layout]?.byId || e.layout !== r.layout || !r.cells.length)
+    throw Error('Incompatible release')
+  const out = empty(e)
+  for (const c of r.cells) {
+    const n = e.nights.find((n) => n.date === c.night)
+    const category = c.test === 'influenza_a' ? 'flu' : c.test === 'covid_19' ? 'covid' : null
+    if (
+      !category ||
+      !n?.sections[c.section] ||
+      !drawings[e.layout].byId.has(c.section) ||
+      !Number.isSafeInteger(c.report_count) ||
+      c.report_count < minimum
+    )
+      throw Error('Invalid cell')
+    const slice = out[c.night + category]
+    if (Object.hasOwn(slice, c.section)) throw Error('Duplicate cell')
+    slice[c.section] = c.report_count
   }
   return out
 }
-
-// Return only pairs with a count in both slices. Never fill gaps with zero.
-export function paired(data: Snapshot, test: Test) {
-  const a = data[`12${test}`],
-    b = data[`13${test}`]
-  return blocks.flatMap(({ id }) =>
-    a[id] >= minimum && b[id] >= minimum ? [{ id, first: a[id], second: b[id] }] : [],
+export function paired(data: Snapshot, test: Test, event = demoEvent) {
+  if (event.nights.length !== 2) return []
+  const [a, b] = event.nights.map((n) => data[n.date + test])
+  return drawings[event.layout].blocks.flatMap(({ id }) =>
+    event.nights.every((n) => n.sections[id]) && a[id] >= minimum && b[id] >= minimum
+      ? [{ id, first: a[id], second: b[id] }]
+      : [],
   )
 }

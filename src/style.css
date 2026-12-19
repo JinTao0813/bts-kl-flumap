@@ -709,3 +709,120 @@ dialog p {
 .pair:focus-visible {
   outline-offset: -3px;
 }
+.closedKey {
+  background: repeating-linear-gradient(45deg, #d4d0de 0 4px, #a49bb6 4px 6px);
+}
+.compare > div {
+  grid-template-columns: minmax(54px, auto) 1fr auto;
+}
+.pilot {
+  max-width: 680px;
+  margin: auto;
+  padding-bottom: 30px;
+}
+.pilot nav,
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  width: 100%;
+}
+.pilot nav a {
+  text-decoration: none;
+}
+.paper {
+  border-radius: 24px;
+  padding: clamp(16px, 4vw, 36px);
+  background: white;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.paper h1 {
+  font-size: clamp(26px, 5vw, 38px);
+  margin: 8px 0 18px;
+}
+.paper h2 {
+  font: 700 20px var(--title);
+}
+.paper p,
+.paper footer {
+  margin: 12px 0;
+  line-height: 1.6;
+}
+.paper .terms {
+  font-size: 15px;
+  color: var(--muted);
+}
+.paper fieldset {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px 18px;
+  margin: 20px 0;
+}
+.paper label,
+.paper summary {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+.paper summary {
+  color: var(--iris);
+  text-decoration: underline;
+}
+.paper legend {
+  font-weight: bold;
+  padding-inline: 5px;
+}
+.paper input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--iris);
+}
+.paper .entry,
+.paper code {
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #aca1b9;
+  border-radius: 8px;
+  padding: 11px;
+  background: #f9f7fd;
+  display: block;
+}
+.paper .actions {
+  justify-content: flex-start;
+  margin: 18px 0;
+}
+.paper .primary {
+  display: inline-flex;
+  background: #5432a3;
+  border-radius: 10px;
+  color: white;
+  padding: 12px 18px;
+  text-decoration: none;
+}
+.paper .danger {
+  color: #a02134;
+}
+.paper .primary.danger {
+  background: #93233c;
+  color: white;
+}
+.paper [role='alert'] {
+  color: #902139;
+  margin: 12px 0;
+}
+.paper .stub {
+  border: 1px solid var(--line);
+}
+.paper iframe {
+  max-width: 100%;
+}
+.nights {
+  flex-wrap: wrap;
+}

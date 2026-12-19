@@ -10,43 +10,63 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ApiSnapshotRouteImport } from './routes/api.snapshot'
+import { Route as ReceiptRouteImport } from './routes/receipt'
+import { Route as ReportRouteImport } from './routes/report'
+import { Route as SimulationRouteImport } from './routes/simulation'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiSnapshotRoute = ApiSnapshotRouteImport.update({
-  id: '/api/snapshot',
-  path: '/api/snapshot',
+const ReceiptRoute = ReceiptRouteImport.update({
+  id: '/receipt',
+  path: '/receipt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReportRoute = ReportRouteImport.update({
+  id: '/report',
+  path: '/report',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SimulationRoute = SimulationRouteImport.update({
+  id: '/simulation',
+  path: '/simulation',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/api/snapshot': typeof ApiSnapshotRoute
+  '/receipt': typeof ReceiptRoute
+  '/report': typeof ReportRoute
+  '/simulation': typeof SimulationRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/api/snapshot': typeof ApiSnapshotRoute
+  '/receipt': typeof ReceiptRoute
+  '/report': typeof ReportRoute
+  '/simulation': typeof SimulationRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/api/snapshot': typeof ApiSnapshotRoute
+  '/receipt': typeof ReceiptRoute
+  '/report': typeof ReportRoute
+  '/simulation': typeof SimulationRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/snapshot'
+  fullPaths: '/' | '/receipt' | '/report' | '/simulation'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/snapshot'
-  id: '__root__' | '/' | '/api/snapshot'
+  to: '/' | '/receipt' | '/report' | '/simulation'
+  id: '__root__' | '/' | '/receipt' | '/report' | '/simulation'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  ApiSnapshotRoute: typeof ApiSnapshotRoute
+  ReceiptRoute: typeof ReceiptRoute
+  ReportRoute: typeof ReportRoute
+  SimulationRoute: typeof SimulationRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -58,11 +78,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/snapshot': {
-      id: '/api/snapshot'
-      path: '/api/snapshot'
-      fullPath: '/api/snapshot'
-      preLoaderRoute: typeof ApiSnapshotRouteImport
+    '/receipt': {
+      id: '/receipt'
+      path: '/receipt'
+      fullPath: '/receipt'
+      preLoaderRoute: typeof ReceiptRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/report': {
+      id: '/report'
+      path: '/report'
+      fullPath: '/report'
+      preLoaderRoute: typeof ReportRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/simulation': {
+      id: '/simulation'
+      path: '/simulation'
+      fullPath: '/simulation'
+      preLoaderRoute: typeof SimulationRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -70,7 +104,9 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  ApiSnapshotRoute: ApiSnapshotRoute,
+  ReceiptRoute: ReceiptRoute,
+  ReportRoute: ReportRoute,
+  SimulationRoute: SimulationRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

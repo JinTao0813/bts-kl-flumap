@@ -62,33 +62,34 @@ test('Threads probe fails on missing permissions, missing token and wrong data s
   )
 })
 
-test('release adapter distinguishes retractions, empty slices and bad data', async () => {
-  const { fromRelease } = await import('../src/lib/model.ts')
-  const cell = { night: '2026-12-13', test: 'covid_19', section: '201B', report_count: 6 }
-  const layout = 'bj-schematic-v1'
+import { demoEvent, fromRelease, nightFor, paired } from '../src/lib/model.ts'
+test('release adapter distinguishes retractions, empty slices and bad data', () => {
+  const c = { night: '2026-12-13', test: 'covid_19', section: '201B', report_count: 6 }
+  const release = { event: demoEvent, state: 'published', layout: demoEvent.layout, cells: [c] }
   assert.equal(fromRelease(null), null)
-  assert.deepEqual(fromRelease({ layout, cells: [] })['13covid'], {})
-  assert.deepEqual(fromRelease({ layout, cells: [cell] })['13covid'], { '201B': 6 })
-  assert.throws(() => fromRelease({ layout: 'old', cells: [cell] }))
-  assert.throws(() => fromRelease({ layout, cells: [cell, cell] }))
+  for (const state of ['collecting', 'retracted', 'expired', 'unavailable'])
+    assert.equal(fromRelease({ ...release, state }), null)
+  assert.deepEqual(fromRelease(release)['2026-12-12covid'], {})
+  assert.deepEqual(fromRelease(release)['2026-12-13covid'], { '201B': 6 })
+  assert.throws(() => fromRelease({ ...release, layout: 'old' }))
+  assert.throws(() => fromRelease({ ...release, cells: [c, c] }))
   for (const change of [
     { report_count: 4 },
     { report_count: 5.5 },
     { section: '201' },
     { night: '2026-12-14' },
     { test: 'other' },
-  ]) {
-    assert.throws(() => fromRelease({ layout, cells: [{ ...cell, ...change }] }))
-  }
+  ])
+    assert.throws(() => fromRelease({ ...release, cells: [{ ...c, ...change }] }))
+  const e = structuredClone(demoEvent)
+  delete e.nights[1].sections['201B']
+  assert.throws(() => fromRelease({ ...release, event: e }))
+  assert.equal(nightFor(e, 13), e.nights[1].date)
+  e.nights.pop()
+  assert.equal(nightFor(e, 13), e.nights[0].date)
+  assert.deepEqual(paired(demo(), 'flu', e), [])
 })
-test('paired comparison excludes any section missing a visible night', async () => {
-  const { paired } = await import('../src/lib/model.ts')
-  const sample = {
-    '12flu': { 115: 5, 116: 11 },
-    '13flu': { 115: 13, 118: 9 },
-    '12covid': {},
-    '13covid': {},
-  }
-  assert.deepEqual(paired(sample, 'flu'), [{ id: '115', first: 5, second: 13 }])
-  assert.deepEqual(paired(sample, 'covid'), [])
+test('only two visible nights make a comparison', () => {
+  const data = { '2026-12-12flu': { 115: 5, 116: 11 }, '2026-12-13flu': { 115: 13, 118: 9 } }
+  assert.deepEqual(paired(data, 'flu'), [{ id: '115', first: 5, second: 13 }])
 })
