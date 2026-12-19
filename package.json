@@ -1,0 +1,45 @@
+{
+  "name": "bts-kl-flumap",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "check": "tsc --noEmit && tsc -p core --noEmit",
+    "verify": "npm run build && npm run build:core && npm run check && npm test && node scripts/smoke.mjs && npm run offline && npm run rehearsal",
+    "offline": "node scripts/offline.mjs",
+    "build:core": "cd core && vite build",
+    "rehearsal": "node --experimental-strip-types scripts/offline.mjs --rehearse"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource-variable/space-grotesk": "5.3.1",
+    "@tanstack/react-query": "5.108.9",
+    "@tanstack/react-router": "1.171.0",
+    "@tanstack/react-start": "1.170.1",
+    "drizzle-orm": "0.45.4",
+    "lucide-react": "1.94.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.0",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "cf": "^1.2.0",
+    "miniflare": "5.20261216.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4"
+  }
+}
